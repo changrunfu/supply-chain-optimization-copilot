@@ -1,0 +1,2 @@
+exp_name(EXPRESSIONS),B_Sites,B_Destinations,B_Products,B_Modes,B_ExpBasis_temp,B_ConTypes_temp,B_ConRhs
+minimum_F1_W,F1,W,P1,(ALL),Quantity,Min,20

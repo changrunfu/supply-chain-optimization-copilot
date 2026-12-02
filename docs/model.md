@@ -1,0 +1,53 @@
+# Baseline mathematical model
+
+## Scope
+
+The imported tables describe a static multi-product network with existing facilities, eligible production, directed transportation options, customer demand, per-unit costs, fixed operating costs, and aggregate flow rules.
+
+The first reconstruction is a **continuous LP**. No binary opening decisions, production capacities, or time-indexed inventories are invented. MILP network-design decisions and capacity shocks belong to a separately documented extension with explicit additional inputs.
+
+## Decisions
+
+- `x[s,d,p,m] >= 0`: product units shipped on each listed origin/destination/product/mode option.
+- `q[s,p] >= 0`: product units made on each listed production eligibility option.
+
+## Objective
+
+Minimize:
+
+```text
+sum(transport_unit_cost[a] * x[a])
+  + sum(outbound_handling_cost[origin[a], product[a]] * x[a])
+  + sum(production_unit_cost[s,p] * q[s,p])
+  + sum(existing_facility_fixed_cost[s])
+```
+
+Existing-facility fixed operating costs are constants, not optimization decisions. The objective uses the supplied quantity basis. Cost coefficients may be negative and are preserved without clipping; unboundedness is a solver outcome, not silently repaired.
+
+## Constraints
+
+For each modeled site-product pair:
+
+```text
+production + incoming shipments - outgoing shipments = customer demand
+```
+
+Demand is zero at facilities and at customer-product pairs without a demand record. Production variables exist only for eligible site-product pairs. Customer demand must be fully served. Split deliveries and transshipment are allowed.
+
+For each `FLOW_CONSTRAINTS` row, sum matching shipments over the specified mode or all modes and enforce the supplied minimum, maximum, or equality. A lane closure fixes its transport variables to zero; it does not delete a minimum-flow business rule. Therefore a disruption may correctly make a scenario infeasible.
+
+## Accounting conventions and limits
+
+- Missing outbound handling-cost entries are interpreted as zero. This convention is explicit and should be checked against the original modeling specification when reproducing a source model.
+- `TPCost` is treated as cost per product unit. No weight, volume, shipment-size pricing, or distance conversion is inferred.
+- `Inventory.DOSWindow`, product weight/volume, and transportation metadata are validated or retained in source CSVs but do not create holding-cost, service-level, lead-time, or asset-capacity constraints in this static reconstruction.
+- Nonzero production lead times are rejected rather than silently ignored.
+- No demand penalty, revenue, service-level, safety stock, or opening/closing decisions are inferred.
+- The reference report's negative max-profit objective is distinct from its positive total cost. Comparison uses the explicitly labeled cost components.
+- Dual values are continuous-LP sensitivities for the implemented model. They are not a guarantee about a future MILP's global response to a change.
+
+## Independent result checks
+
+After solving, the program checks all row bounds and variable bounds. A violation above `1e-4` raises an error. Reports include the maximum violation, solver status, model dimensions, cost breakdown, nonzero flows, production, and LP duals.
+
+Reference costs are compared component by component, using absolute tolerance 0.1 and relative tolerance `1e-6`. A mismatch remains visible in the JSON report. Agreement of objective values alone does not establish equality of business rules or prove that a unique flow plan exists.

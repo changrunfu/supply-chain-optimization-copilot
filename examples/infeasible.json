@@ -1,0 +1,7 @@
+{
+  "name": "Remove every route serving C1 P1",
+  "changes": [
+    {"type": "close_lane", "origin": "W", "destination": "C1", "product": "P1"},
+    {"type": "close_lane", "origin": "F1", "destination": "C1", "product": "P1"}
+  ]
+}
