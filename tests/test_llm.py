@@ -75,6 +75,15 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(json.loads(chat.call_args.args[1])["request"], request)
         self.assertEqual(plan["interpretation"], self.ready["interpretation"])
 
+    def test_percentage_capacity_request_can_prompt_for_absolute_units(self):
+        question = "What is the new absolute production limit in units for P1 at F1?"
+        response = {"status": "clarification", "question": question}
+        with patch.object(self.client, "chat", return_value=json.dumps(response)) as chat:
+            result = parse_request(self.client, self.network, "Cut P1 production capacity at F1 by 20%",
+                                   english_output=True)
+        self.assertEqual(result, response)
+        self.assertIn("ask for an absolute limit", chat.call_args.args[0])
+
     def test_empty_truncated_and_http_responses(self):
         for content, finish in (("", "stop"), ("{}", "length")):
             with self.subTest(content=content, finish=finish):

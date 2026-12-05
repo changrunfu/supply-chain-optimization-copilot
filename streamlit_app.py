@@ -38,7 +38,8 @@ def english_error(message, error):
 
 def format_units(value, signed=False):
     """Use grouped digits for both small and multi-million-unit quantities."""
-    number = f"{value:+,.3f}" if signed else f"{value:,.3f}"
+    rounded = round(value, 3) or 0.0
+    number = f"{rounded:+,.3f}" if signed else f"{rounded:,.3f}"
     return number.rstrip("0").rstrip(".")
 
 
@@ -328,8 +329,10 @@ def show_sensitivity(network, reference, *, starting_scenario=None):
         estimate = estimate_flow_rule_delta(rule, rhs)
         if rhs == rule["rhs"]:
             st.caption("Enter a different limit to test the rule.")
+        elif rule["rhs_range"] is None:
+            st.info("The valid range is unavailable. Run the what-if to get the cost.")
         elif estimate is None:
-            st.info("The valid range does not cover this change or is unavailable. Run the what-if to get the cost.")
+            st.info("The proposed limit is outside the valid range. Run the what-if to get the cost.")
         else:
             st.caption(f"Estimated cost change within the valid range — {estimate:+,.2f} cost units.")
         result_key = (network, reference, starting_scenario, selected, rhs)

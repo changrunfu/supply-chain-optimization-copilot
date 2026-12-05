@@ -7,12 +7,13 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from supply_chain_copilot.cli import compare_reference
-from supply_chain_copilot.data import load_network
+from supply_chain_copilot.data import LEGACY_SUMMARY, REFERENCE_FIELDS, REFERENCE_SUMMARY, import_archive, load_network
 from supply_chain_copilot.model import build_model, solve
 from supply_chain_copilot.scenarios import apply_scenario, compare
 
@@ -101,6 +102,22 @@ class InputIntegrityTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.data = Path(self.temp.name) / "network"
         shutil.copytree(ROOT / "tests/fixtures/minimal_network", self.data)
+
+    def test_archive_import_normalizes_legacy_reference_totals(self):
+        archive = self.data.parent / "source.zip"
+        target = self.data.parent / "imported"
+        expected = json.loads((self.data / REFERENCE_SUMMARY).read_text())["costs"]
+        heading = "\t".join(REFERENCE_FIELDS.values())
+        values = "\t".join(str(expected[key]) for key in REFERENCE_FIELDS)
+        with zipfile.ZipFile(archive, "w") as zipped:
+            for path in (self.data / "input").glob("*.csv"):
+                zipped.write(path, f"original/input/{path.name}")
+            zipped.writestr(f"original/{LEGACY_SUMMARY}", f"{heading}\n{values}\n")
+            zipped.writestr("original/output/OtherExport.txt", "results")
+        import_archive(archive, target)
+        self.assertFalse((target / "output").exists())
+        self.assertEqual(json.loads((target / REFERENCE_SUMMARY).read_text())["costs"], expected)
+        self.assertEqual(solve(build_model(load_network(target)))["status"], "optimal")
 
     def test_missing_cost_is_rejected(self):
         path = self.data / "input/Transportation_COSTS.csv"

@@ -89,7 +89,7 @@ class StreamlitScenarioTest(unittest.TestCase):
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
         next(w for w in app.selectbox if w.label == "Flow rule to test").select("AGGFLOWCON_1208").run()
         app.number_input[0].set_value(18147960.0).run()
-        self.assertTrue(any("range does not cover" in item.value for item in app.info))
+        self.assertTrue(any("range is unavailable" in item.value for item in app.info))
         next(w for w in app.button if w.label == "Run what-if").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(next(w.value for w in app.metric if w.label == "Re-optimized cost change"), "-31.70")
