@@ -12,7 +12,7 @@ if find_spec("streamlit"):
 
 ROOT = Path(__file__).resolve().parents[1]
 HAS_ORIGINAL = any((path / "input" / "Sites.csv").exists() for path in
-                   (ROOT / "data/原始提供的数据", ROOT / "data/private/anonymous"))
+                   (ROOT / "data/original_supply_chain_data", ROOT / "data/private/anonymous"))
 
 
 def map_svg(node):

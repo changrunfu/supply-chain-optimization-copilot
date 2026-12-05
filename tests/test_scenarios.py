@@ -16,14 +16,14 @@ from supply_chain_copilot.scenarios import apply_scenario
 
 class ScenarioTests(unittest.TestCase):
     def setUp(self):
-        self.network = load_network(ROOT / "data/demo")
+        self.network = load_network(ROOT / "tests/fixtures/minimal_network")
 
     def run_changes(self, changes):
         network, closed = apply_scenario(self.network, {"name": "test", "changes": changes})
         return network, closed, solve(build_model(network, closed))
 
     def test_six_changes_at_once_and_isolation(self):
-        changes = json.loads((ROOT / "examples/combined_scenario.json").read_text())["changes"]
+        changes = json.loads((ROOT / "tests/fixtures/minimal_network/combined_scenario.json").read_text())["changes"]
         network, closed, result = self.run_changes(changes)
         self.assertEqual(result["status"], "optimal")
         self.assertEqual(network.production[0].limit, 185)

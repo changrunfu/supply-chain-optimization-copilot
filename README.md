@@ -38,7 +38,7 @@ The app solves the baseline on startup. Select a site or shipment line to see it
 Run the same closure with HiGHS from the repository root. This command requires no API key and writes the full comparison to `reports/scenario.json`.
 
 ```bash
-python run.py scenario examples/original_lane_closure.json --data "data/原始提供的数据"
+python run.py scenario examples/original_lane_closure.json --data "data/original_supply_chain_data"
 ```
 
 ### Optional setup
@@ -69,7 +69,7 @@ The model is a static, multi-product linear program. It chooses production quant
 The original reference total is **54,925,271.00**. The reconstructed baseline is **2,474.11 lower** because of a transportation-cost difference. The CLI reports this difference explicitly when running the baseline reference comparison.
 
 ```bash
-python run.py solve --data "data/原始提供的数据"
+python run.py solve --data "data/original_supply_chain_data"
 python -m unittest discover -s tests -v
 ```
 

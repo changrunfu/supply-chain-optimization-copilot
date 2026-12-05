@@ -1,6 +1,0 @@
-{
-  "name": "Close the W to C1 lane for P1",
-  "changes": [
-    {"type": "close_lane", "origin": "W", "destination": "C1", "product": "P1"}
-  ]
-}

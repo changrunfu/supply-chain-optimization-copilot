@@ -1,2 +1,0 @@
-TotalCost	TotalProductionCost	TotalTransportationCost	TotalOutboundWarehousingCost	TotalFixedOperatingCost
-1425	720	495	60	150

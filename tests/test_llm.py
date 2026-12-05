@@ -25,7 +25,7 @@ def reply(content, finish="stop"):
 
 class LLMTests(unittest.TestCase):
     def setUp(self):
-        self.network = load_network(ROOT / "data/demo")
+        self.network = load_network(ROOT / "tests/fixtures/minimal_network")
         self.client = DeepSeekClient("test-secret")
         self.ready = {"status": "ready", "interpretation": "Increase C1 P1 demand by 10 percent.", "scenario": {"name": "Increase demand", "changes": [
             {"type": "adjust_demand", "customer": "C1", "product": "P1", "multiplier": 1.1}
@@ -91,7 +91,7 @@ class LLMTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "ask.json"
             argv = ["run.py", "ask", "Increase C1 P1 demand by 10 percent",
-                    "--data", str(ROOT / "data/demo"), "--output", str(output)]
+                    "--data", str(ROOT / "tests/fixtures/minimal_network"), "--output", str(output)]
             responses = [reply(json.dumps(self.ready)), reply("成本增加 37。")]
             console = StringIO()
             with patch.object(sys, "argv", argv), redirect_stdout(console):
@@ -109,7 +109,7 @@ class LLMTests(unittest.TestCase):
         clarification = {"status": "clarification", "question": "需求增加多少？"}
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "ask.json"
-            argv = ["run.py", "ask", "Increase demand", "--data", str(ROOT / "data/demo"),
+            argv = ["run.py", "ask", "Increase demand", "--data", str(ROOT / "tests/fixtures/minimal_network"),
                     "--output", str(output)]
             with patch.object(sys, "argv", argv), redirect_stdout(StringIO()):
                 with patch("supply_chain_copilot.cli.DeepSeekClient.from_settings", return_value=self.client):
@@ -123,7 +123,7 @@ class LLMTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "ask.json"
             argv = ["run.py", "ask", "Increase C1 P1 demand by 10 percent",
-                    "--data", str(ROOT / "data/demo"), "--output", str(output)]
+                    "--data", str(ROOT / "tests/fixtures/minimal_network"), "--output", str(output)]
             with patch.object(sys, "argv", argv), redirect_stdout(StringIO()):
                 with patch("supply_chain_copilot.cli.DeepSeekClient.from_settings", return_value=self.client):
                     with patch("supply_chain_copilot.llm.urlopen",

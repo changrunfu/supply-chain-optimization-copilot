@@ -15,5 +15,5 @@ jobs:
           cache: pip
       - run: python -m pip install -e ".[ui]"
       - run: python -m unittest discover -s tests -v
-      - run: python run.py solve --data "data/原始提供的数据"
-      - run: python run.py scenario examples/original_lane_closure.json --data "data/原始提供的数据"
+      - run: python run.py solve --data "data/original_supply_chain_data"
+      - run: python run.py scenario examples/original_lane_closure.json --data "data/original_supply_chain_data"

@@ -1,6 +1,0 @@
-{
-  "name": "C1 P1 demand increases by 10 percent",
-  "changes": [
-    {"type": "demand_multiplier", "customer": "C1", "product": "P1", "multiplier": 1.1}
-  ]
-}

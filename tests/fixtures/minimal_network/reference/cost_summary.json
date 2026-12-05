@@ -1,0 +1,10 @@
+{
+  "source": "Hand-calculated costs for the minimal regression network",
+  "costs": {
+    "total": 1425.0,
+    "production": 720.0,
+    "transportation": 495.0,
+    "warehousing": 60.0,
+    "fixed": 150.0
+  }
+}

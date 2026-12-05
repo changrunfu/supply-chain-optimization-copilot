@@ -1,0 +1,10 @@
+{
+  "source": "Cost totals extracted from the supplied Original Network reference solve",
+  "costs": {
+    "total": 54925270.9998,
+    "production": 48546718.5,
+    "transportation": 224520.3084,
+    "warehousing": 2679018.9114,
+    "fixed": 3475013.28
+  }
+}

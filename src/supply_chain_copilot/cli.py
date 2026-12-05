@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 import sys
 
-from .data import import_archive, load_network, read_table
+from .data import LEGACY_SUMMARY, ORIGINAL_DATA, REFERENCE_SUMMARY, import_archive, load_network, parse_reference_costs
 from .feasibility import screen_outages
 from .llm import DeepSeekClient, cost_summary, explain_result, parse_request
 from .model import build_model, solve
@@ -15,18 +15,12 @@ from .scenario_run import solve_scenario
 
 
 def compare_reference(root: Path, report: dict) -> dict:
-    path = root / "output" / "OptimizationOutputNetworkSummary.txt"
-    if not path.exists():
+    for path in (root / REFERENCE_SUMMARY, root / LEGACY_SUMMARY):
+        if path.is_file():
+            break
+    else:
         return {"available": False}
-    rows = read_table(path, "\t")
-    if len(rows) != 1:
-        raise ValueError("Expected exactly one reference summary row")
-    fields = {"total": "TotalCost", "production": "TotalProductionCost",
-              "transportation": "TotalTransportationCost", "warehousing": "TotalOutboundWarehousingCost",
-              "fixed": "TotalFixedOperatingCost"}
-    target = {key: float(rows[0][field]) for key, field in fields.items()}
-    if any(not math.isfinite(v) for v in target.values()):
-        raise ValueError("Reference costs must be finite")
+    target = parse_reference_costs(path.read_text(encoding="utf-8-sig"), legacy=path.suffix == ".txt")
     if report["status"] != "optimal":
         return {"available": True, "matches": False, "reason": "Reconstruction is not optimal"}
     differences = {key: report["costs"][key] - value for key, value in target.items()}
@@ -53,7 +47,7 @@ def main() -> None:
     api_check.add_argument("--env-file", type=Path, default=Path(".env"))
     for command in ("inspect", "solve", "scenario", "screen-outages", "ask"):
         command_parser = commands.add_parser(command)
-        command_parser.add_argument("--data", type=Path, default=Path("data/demo"))
+        command_parser.add_argument("--data", type=Path, default=ORIGINAL_DATA)
         if command != "inspect":
             command_parser.add_argument("--solver", choices=("highs", "gurobi"), default="highs")
             command_parser.add_argument("--time-limit", type=float, default=60.0)

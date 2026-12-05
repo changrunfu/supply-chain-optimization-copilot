@@ -9,7 +9,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from supply_chain_copilot.data import load_network
+from supply_chain_copilot.data import ORIGINAL_DATA, load_network
 from supply_chain_copilot.llm import (
     DeepSeekClient, explain_operations, parse_request, result_facts, uses_latin_script,
 )
@@ -317,7 +317,7 @@ def main():
     heading.title(TITLE)
     source_path = None
     dataset = "Original network"
-    for path in (ROOT / "data" / "原始提供的数据", ROOT / "data" / "private" / "anonymous"):
+    for path in (ROOT / ORIGINAL_DATA, ROOT / "data" / "private" / "anonymous"):
         if (path / "input" / "Sites.csv").is_file():
             source_path = path
             break

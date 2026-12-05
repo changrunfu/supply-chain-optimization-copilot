@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+import json
 import math
 from pathlib import Path
 import zipfile
@@ -13,10 +14,12 @@ TABLES = (
     "Production_COSTS", "Products", "Sites", "Sites_FIXED_COSTS",
     "Transportations", "Transportation_COSTS",
 )
-OUTPUTS = (
-    "ObjValue.txt", "OptimizationOutputCustomerFlows.txt",
-    "OptimizationOutputInterFacilityFlows.txt", "OptimizationOutputNetworkSummary.txt",
-)
+ORIGINAL_DATA = Path("data/original_supply_chain_data")
+REFERENCE_SUMMARY = Path("reference/cost_summary.json")
+LEGACY_SUMMARY = "output/OptimizationOutputNetworkSummary.txt"
+REFERENCE_FIELDS = {"total": "TotalCost", "production": "TotalProductionCost",
+                    "transportation": "TotalTransportationCost", "warehousing": "TotalOutboundWarehousingCost",
+                    "fixed": "TotalFixedOperatingCost"}
 
 
 @dataclass(frozen=True)
@@ -194,8 +197,19 @@ def load_network(root: str | Path) -> Network:
     return Network(sites, products, demand, tuple(arcs), tuple(production), tuple(rules), fixed_cost, root)
 
 
+def parse_reference_costs(text: str, *, legacy: bool = False) -> dict[str, float]:
+    if legacy:
+        rows = list(csv.DictReader(text.splitlines(), delimiter="\t"))
+        if len(rows) != 1:
+            raise ValueError("Expected exactly one legacy reference summary row")
+        costs = {key: rows[0][column] for key, column in REFERENCE_FIELDS.items()}
+    else:
+        costs = json.loads(text)["costs"]
+    return {key: number(costs[key], f"Reference {key}", nonnegative=False) for key in REFERENCE_FIELDS}
+
+
 def import_archive(archive: str | Path, destination: str | Path) -> Path:
-    """Copy only known data files, never use zip.extractall()."""
+    """Import the input tables and normalize an optional reference summary."""
     destination = Path(destination)
     if destination.exists():
         raise ValueError(f"Destination already exists: {destination}")
@@ -206,13 +220,23 @@ def import_archive(archive: str | Path, destination: str | Path) -> Path:
             raise ValueError("Expected exactly one input/Demand.csv in the archive")
         prefix = candidates[0]
         names = [f"input/{name}.csv" for name in TABLES]
-        names += [f"output/{name}" for name in OUTPUTS if prefix + f"output/{name}" in zipped.namelist()]
+        available = set(zipped.namelist())
+        reference_name = next((name for name in (REFERENCE_SUMMARY.as_posix(), LEGACY_SUMMARY)
+                               if prefix + name in available), None)
+        if reference_name:
+            names.append(reference_name)
         payloads = {}
         for name in names:
             info = zipped.getinfo(prefix + name)
             if info.file_size > 20_000_000:
                 raise ValueError(f"Unexpectedly large data file: {name}")
             payloads[name] = zipped.read(info)
+        if reference_name:
+            raw = payloads.pop(reference_name).decode("utf-8-sig")
+            costs = parse_reference_costs(raw, legacy=reference_name == LEGACY_SUMMARY)
+            payloads[REFERENCE_SUMMARY.as_posix()] = (json.dumps(
+                {"source": "Imported network reference totals", "costs": costs}, indent=2
+            ) + "\n").encode("utf-8")
         for name, payload in payloads.items():
             target = destination / name
             target.parent.mkdir(parents=True, exist_ok=True)

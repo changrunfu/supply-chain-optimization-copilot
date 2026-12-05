@@ -19,7 +19,7 @@ from supply_chain_copilot.scenarios import apply_scenario, compare
 
 class OptimizationTests(unittest.TestCase):
     def setUp(self):
-        self.network = load_network(ROOT / "data/demo")
+        self.network = load_network(ROOT / "tests/fixtures/minimal_network")
         self.baseline = solve(build_model(self.network))
 
     def scenario(self, changes):
@@ -33,7 +33,7 @@ class OptimizationTests(unittest.TestCase):
                                 "warehousing": 60, "fixed": 150, "total": 1425}.items():
             self.assertAlmostEqual(self.baseline["costs"][field], expected)
         self.assertLess(self.baseline["max_constraint_violation"], 1e-6)
-        self.assertTrue(compare_reference(ROOT / "data/demo", self.baseline)["matches"])
+        self.assertTrue(compare_reference(ROOT / "tests/fixtures/minimal_network", self.baseline)["matches"])
 
     def test_marginal_demand_cost_and_baseline_isolation(self):
         changed = self.scenario([{"type": "demand_multiplier", "customer": "C1",
@@ -86,7 +86,7 @@ class OptimizationTests(unittest.TestCase):
 
     def test_reference_mismatch_is_reported(self):
         modified = {**self.baseline, "costs": {**self.baseline["costs"], "transportation": 500, "total": 1430}}
-        self.assertFalse(compare_reference(ROOT / "data/demo", modified)["matches"])
+        self.assertFalse(compare_reference(ROOT / "tests/fixtures/minimal_network", modified)["matches"])
 
     @unittest.skipUnless(importlib.util.find_spec("gurobipy"), "Optional Gurobi dependency is not installed")
     def test_gurobi_agrees_with_hand_calculation(self):
@@ -100,7 +100,7 @@ class InputIntegrityTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.data = Path(self.temp.name) / "network"
-        shutil.copytree(ROOT / "data/demo", self.data)
+        shutil.copytree(ROOT / "tests/fixtures/minimal_network", self.data)
 
     def test_missing_cost_is_rejected(self):
         path = self.data / "input/Transportation_COSTS.csv"
