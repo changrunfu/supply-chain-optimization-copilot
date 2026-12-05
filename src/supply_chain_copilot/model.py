@@ -64,7 +64,7 @@ def build_model(network: Network, closed: frozenset[tuple] = frozenset()) -> Lin
                        variable_upper, tuple(labels))
 
 
-def _highs(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray | None, dict]:
+def _highs(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray | None, dict, dict]:
     from scipy.sparse import vstack
 
     eq = np.isfinite(model.lower) & (model.lower == model.upper)
@@ -87,10 +87,10 @@ def _highs(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray 
             duals[model.labels[i]] = float(marginal)
         for i, marginal in zip(np.flatnonzero(lo), result.ineqlin.marginals[hi_count:]):
             duals[model.labels[i]] = -float(marginal)
-    return status, result.message, result.x, duals
+    return status, result.message, result.x, duals, {}
 
 
-def _gurobi(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray | None, dict]:
+def _gurobi(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray | None, dict, dict]:
     try:
         import gurobipy as gp
     except ImportError as exc:
@@ -121,7 +121,23 @@ def _gurobi(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray
                           gp.GRB.UNBOUNDED: "unbounded", gp.GRB.TIME_LIMIT: "limit"}.get(problem.Status, "error")
                 solution = np.array(x.X) if problem.SolCount else None
                 duals = {label: float(c.Pi) for label, c in zip(model.labels, constraints)} if status == "optimal" else {}
-                return status, f"Gurobi status {problem.Status}", solution, duals
+                ranges = {}
+                if status == "optimal":
+                    for rule, constraint in zip(reversed(model.network.rules), reversed(constraints)):
+                        try:
+                            lower, upper = constraint.SARHSLow, constraint.SARHSUp
+                        except gp.GurobiError as exc:
+                            if exc.errno != gp.GRB.Error.DATA_NOT_AVAILABLE:
+                                raise
+                            break
+                        except AttributeError:
+                            # The algorithm returned an optimum without a basic solution.
+                            break
+                        ranges[rule.name] = {
+                            "lower": float(lower) if math.isfinite(lower) and lower > -gp.GRB.INFINITY else None,
+                            "upper": float(upper) if math.isfinite(upper) and upper < gp.GRB.INFINITY else None,
+                        }
+                return status, f"Gurobi status {problem.Status}", solution, duals, ranges
     except gp.GurobiError as exc:
         raise RuntimeError(f"Gurobi error: {exc}") from exc
 
@@ -134,13 +150,13 @@ def solve(model: LinearModel, solver: str = "highs", time_limit: float = 60.0, *
     if solver not in backends:
         raise ValueError(f"Unknown solver: {solver}")
     start = perf_counter()
-    status, message, solution, duals = backends[solver](model, time_limit)
+    status, message, solution, duals, ranges = backends[solver](model, time_limit)
     report = {
         "status": status, "message": message, "solver": solver, "model_type": "LP",
         "variables": len(model.costs), "constraints": len(model.labels),
         "solve_seconds": perf_counter() - start, "costs": None,
         "flows": [], "production": [], "max_constraint_violation": None,
-        "duals": duals,
+        "duals": duals, "flow_rule_sensitivity": [],
     }
     if solution is None:
         return report
@@ -156,6 +172,18 @@ def solve(model: LinearModel, solver: str = "highs", time_limit: float = 60.0, *
     if include_quantities:
         report["variable_quantities"] = solution.tolist()
     network = model.network
+    if status == "optimal":
+        rule_start = len(model.labels) - len(network.rules)
+        for row, rule in enumerate(network.rules, rule_start):
+            flow = float(activity[row])
+            slack = flow - rule.rhs if rule.sense == ">=" else rule.rhs - flow
+            report["flow_rule_sensitivity"].append({
+                "rule": rule.name, "origin": rule.origin, "destination": rule.destination,
+                "product": rule.product, "mode": rule.mode, "sense": rule.sense, "rhs": rule.rhs,
+                "actual_flow": flow, "slack": abs(slack) if rule.sense == "=" else slack,
+                "binding": abs(slack) <= 1e-6, "shadow_price": duals.get(model.labels[row]),
+                "rhs_range": ranges.get(rule.name),
+            })
     arc_count = len(network.arcs)
     transport = sum(float(solution[j]) * a.transport_cost for j, a in enumerate(network.arcs))
     handling = sum(float(solution[j]) * a.handling_cost for j, a in enumerate(network.arcs))

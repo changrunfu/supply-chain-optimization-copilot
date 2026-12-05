@@ -51,3 +51,20 @@ For each `FLOW_CONSTRAINTS` row, sum matching shipments over the specified mode 
 After solving, the program checks all row bounds and variable bounds. A violation above `1e-4` raises an error. Reports include the maximum violation, solver status, model dimensions, cost breakdown, nonzero flows, production, and LP duals.
 
 Reference costs are compared component by component, using absolute tolerance 0.1 and relative tolerance `1e-6`. A mismatch remains visible in the JSON report. Agreement of objective values alone does not establish equality of business rules or prove that a unique flow plan exists.
+
+## Flow-rule sensitivity
+
+For each optimal LP, the report records the observed flow, slack and RHS marginal
+value for each business flow rule. Gurobi also reports the single-RHS interval
+when an optimal basis is available. The SciPy HiGHS adapter reports the marginal
+value with the range marked unavailable. For a proposed RHS within a verified
+interval, the objective change is the marginal value multiplied by the RHS
+change. The interval applies while all other model inputs stay fixed. A what-if
+solve reports the actual cost and flow changes, whether or not an estimate was
+available.
+
+The single-outage screen reuses an optimal baseline when a candidate decision
+variable is exactly zero in the full solution vector. The baseline remains
+feasible after setting its upper bound to zero, and tightening a bound cannot
+improve a minimization objective with unchanged costs. Positive quantities,
+including quantities below the display threshold, are re-optimized.

@@ -92,6 +92,24 @@ class ScenarioTests(unittest.TestCase):
         small = next(row for row in records if row["baseline_units"] == 1e-8)
         self.assertEqual(small["evaluation"], "reoptimized")
 
+    def test_constraint_what_if_keeps_existing_lane_closure(self):
+        from supply_chain_copilot.scenario_run import run_flow_rule_test, solve_scenario
+
+        network = load_network(ROOT / "data/original_supply_chain_data")
+        scenario = {"name": "Close M2", "changes": [
+            {"type": "close_lane", "origin": "F61", "destination": "CZ3", "product": "P7", "mode": "M2"},
+        ]}
+        reference = solve_scenario(network, scenario)["scenario_result"]
+        trial = run_flow_rule_test(network, reference, "AGGFLOWCON_1208", 18147960.0,
+                                   starting_scenario=scenario)
+        self.assertEqual(trial["baseline"]["costs"], reference["costs"])
+        self.assertIsNone(trial["flow_rule_test"]["estimated_cost_delta"])
+        self.assertAlmostEqual(trial["flow_rule_test"]["actual_cost_delta"], -31.703444, places=5)
+        route = [row for row in trial["scenario_result"]["flows"]
+                 if (row["origin"], row["destination"], row["product"]) == ("F61", "CZ3", "P7")]
+        self.assertEqual({row["mode"]: row["units"] for row in route}, {"M1": 377842})
+        self.assertEqual(len(scenario["changes"]), 1)
+
     def test_reject_invalid_new_edits(self):
         demand = {"type": "adjust_demand", "customer": "C1", "product": "P1"}
         bad = [{**demand, "delta": -101}, {**demand, "delta": 1, "value": 2},

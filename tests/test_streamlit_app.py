@@ -68,11 +68,11 @@ class StreamlitScenarioTest(unittest.TestCase):
         self.assertEqual(map_pair.count('viewBox="0 0 960 540"'), 2)
         self.assertIn("Closed options: P7 · M2", map_pair)
         self.assertIn("#a45b08", map_pair)
-        app.checkbox[0].check().run()
+        next(w for w in app.checkbox if w.label == "Show changed routes only").check().run()
         changed_map = next(svg for node in app.get("html") if "Scenario shipping map" in (svg := map_svg(node)))
         self.assertIn("F61 → CZ3", changed_map)
         self.assertLess(changed_map.count("shipment units"), map_pair.count("shipment units"))
-        rows = next(item.value for item in app.dataframe if "Mode" in item.value)
+        rows = next(item.value for item in app.dataframe if "Baseline (units)" in item.value)
         self.assertEqual({row["Mode"]: (row["Baseline (units)"], row["Scenario (units)"])
                           for row in rows.to_dict("records")},
                          {"M1": (0, 377842), "M2": (377842, 0)})
@@ -84,6 +84,15 @@ class StreamlitScenarioTest(unittest.TestCase):
         failed_map = next(svg for node in app.get("html") if "no optimal plan shipping map" in (svg := map_svg(node)))
         self.assertEqual(failed_map.count('viewBox="0 0 960 540"'), 2)
         self.assertIn("Closed options: P1 · M2", failed_map)
+
+    def test_baseline_sensitivity_reoptimizes_without_highs_range(self):
+        app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
+        next(w for w in app.selectbox if w.label == "Flow rule to test").select("AGGFLOWCON_1208").run()
+        app.number_input[0].set_value(18147960.0).run()
+        self.assertTrue(any("range does not cover" in item.value for item in app.info))
+        next(w for w in app.button if w.label == "Run what-if").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(next(w.value for w in app.metric if w.label == "Re-optimized cost change"), "-31.70")
 
     def test_clarification_can_be_answered_before_running(self):
         app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()

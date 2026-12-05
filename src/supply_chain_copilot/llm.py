@@ -172,6 +172,11 @@ def result_facts(payload: dict, max_changes: int | None = 30) -> dict:
     for name in ("baseline", "scenario_result"):
         report = payload[name]
         facts[name] = {key: report[key] for key in ("status", "costs", "max_constraint_violation")}
+        rules = (row for row in report.get("flow_rule_sensitivity", ())
+                 if row["binding"] and row["shadow_price"] is not None and abs(row["shadow_price"]) > 1e-9)
+        facts[name]["binding_flow_rules"] = sorted(rules, key=lambda row: -abs(row["shadow_price"]))[:5]
+    if "flow_rule_test" in payload:
+        facts["flow_rule_test"] = payload["flow_rule_test"]
     if "infeasibility" in payload:
         facts["infeasibility"] = payload["infeasibility"]
     for group, keys in (("flows", ("origin", "destination", "product", "mode")),
@@ -207,7 +212,9 @@ def explain_result(client: DeepSeekClient, payload: dict) -> str:
         "Diagnostics are partial evidence; do not claim to have found all root causes. "
         "demand_only_status=optimal means demand can be met once the flow rules are removed. "
         "Report only the changes in shown, and when truncated, note that only part is displayed. "
-        "Do not speculate about causes, shadow prices, or metrics that are not in the data. "
+        "Discuss a supplied shadow price only as a local effect for a single flow-rule RHS change. "
+        "Distinguish sensitivity estimates from re-optimized costs and use the supplied RHS range. "
+        "Do not speculate about causes or metrics that are not in the data. "
         "total_cost_delta_pct is already a percentage: do not multiply it by 100. "
         "For the total cost percentage, copy total_cost_change_percent_text exactly. "
         "Express other parameter changes as absolute units or multipliers, so every "
@@ -240,6 +247,9 @@ def explain_operations(client: DeepSeekClient, payload: dict) -> str:
     facts = result_facts(payload)
     summary = {key: facts[key] for key in ("flows_changes", "production_changes")}
     summary["scenario_status"] = facts["scenario_result"]["status"]
+    summary["binding_flow_rules"] = facts["scenario_result"]["binding_flow_rules"]
+    if "flow_rule_test" in facts:
+        summary["flow_rule_test"] = facts["flow_rule_test"]
     summary["plan_comparison_available"] = facts["comparison"]["cost_comparison_available"]
     if "infeasibility" in facts:
         summary["infeasibility"] = facts["infeasibility"]
@@ -250,7 +260,10 @@ def explain_operations(client: DeepSeekClient, payload: dict) -> str:
         "or production changes only when plan_comparison_available is true. "
         "Use the supplied quantities and respect truncated lists. If the scenario is "
         "infeasible, summarize the supplied diagnostic evidence without claiming to "
-        "identify every cause. Avoid costs and percentages, which the app displays separately.",
+        "identify every cause. When a flow-rule test is supplied, distinguish the local RHS "
+        "estimate (if available) from the re-optimized effect. A shadow price applies to "
+        "one RHS change. Avoid percentages, which the app displays separately, and discuss "
+        "costs only when describing the supplied flow-rule test.",
         json.dumps(summary, ensure_ascii=False, allow_nan=False),
     )
     if not uses_latin_script(explanation):

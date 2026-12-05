@@ -14,7 +14,7 @@ from supply_chain_copilot.llm import (
     DeepSeekClient, explain_operations, parse_request, result_facts, uses_latin_script,
 )
 from supply_chain_copilot.model import build_model, solve
-from supply_chain_copilot.scenario_run import solve_scenario
+from supply_chain_copilot.scenario_run import estimate_flow_rule_delta, run_flow_rule_test, solve_scenario
 from supply_chain_copilot.scenarios import apply_scenario
 from network_map import (
     SITE_STYLES, changed_pairs, flow_totals,
@@ -199,8 +199,9 @@ def show_map_comparison(network, layout, report):
                    "with no path from a production facility in the reachability check.")
 
 
-def show_flow_changes(facts):
+def show_flow_changes(facts, plans=("Baseline", "Scenario")):
     st.subheader("How does the plan change?")
+    before_label, after_label = plans
     flows = facts["flows_changes"]
     if flows["count"]:
         rows = []
@@ -209,8 +210,8 @@ def show_flow_changes(facts):
             route = f"{flow['origin']} → {flow['destination']} · {flow['product']} · {flow['mode']}"
             route_labels.append(route)
             rows.extend([
-                {"Route": route, "Plan": "Baseline", "Units": flow["before"]},
-                {"Route": route, "Plan": "Scenario", "Units": flow["after"]},
+                {"Route": route, "Plan": before_label, "Units": flow["before"]},
+                {"Route": route, "Plan": after_label, "Units": flow["after"]},
             ])
         for direction, sign in (("Largest increase", 1), ("Largest decrease", -1)):
             flow = next((row for row in flows["shown"] if row["delta"] * sign > 0), None)
@@ -221,9 +222,9 @@ def show_flow_changes(facts):
         chart = alt.Chart(alt.Data(values=rows)).mark_bar(cornerRadiusEnd=3).encode(
             x=alt.X("Units:Q", title="Units shipped", axis=alt.Axis(format="~s", tickCount=5)),
             y=alt.Y("Route:N", title=None, sort=route_labels, axis=alt.Axis(labelLimit=175)),
-            yOffset=alt.YOffset("Plan:N", sort=["Baseline", "Scenario"]),
+            yOffset=alt.YOffset("Plan:N", sort=list(plans)),
             color=alt.Color("Plan:N", title=None,
-                            scale=alt.Scale(domain=["Baseline", "Scenario"],
+                            scale=alt.Scale(domain=list(plans),
                                             range=["#657c95", "#9e5e18"]),
                             legend=alt.Legend(orient="top")),
             tooltip=["Route:N", "Plan:N", alt.Tooltip("Units:Q", format=",.3~f")],
@@ -242,7 +243,7 @@ def show_flow_changes(facts):
         if group["count"]:
             st.markdown(f"**{label}**")
             rows = [{**{col: row[key] for col, key in identifiers.items()},
-                     "Baseline (units)": row["before"], "Scenario (units)": row["after"],
+                     f"{before_label} (units)": row["before"], f"{after_label} (units)": row["after"],
                      "Change (units)": row["delta"]} for row in group["shown"]]
             st.dataframe(rows, hide_index=True, width="stretch")
         else:
@@ -269,6 +270,96 @@ def show_costs(report):
     ], hide_index=True, width="stretch")
 
 
+def show_ai_explanation(report, button_label, *, key):
+    if st.button(button_label, key=key):
+        with st.spinner("Asking DeepSeek to summarize the solver results…"):
+            try:
+                client = DeepSeekClient.from_settings(ROOT / ".env")
+                report["explanation"] = explain_operations(client, report)
+                report.pop("explanation_error", None)
+            except (ValueError, RuntimeError, OSError) as exc:
+                report["explanation_error"] = str(exc)
+    if "explanation_error" in report:
+        st.warning(english_error("Explanation unavailable.", report["explanation_error"]))
+    if "explanation" in report and uses_latin_script(report["explanation"]):
+        with st.expander("DeepSeek explanation", expanded=True):
+            st.text(report["explanation"])
+
+
+def format_rhs_range(bounds):
+    if bounds is None:
+        return "Range unavailable"
+    lower = "−∞" if bounds["lower"] is None else format_units(bounds["lower"])
+    upper = "∞" if bounds["upper"] is None else format_units(bounds["upper"])
+    return f"[{lower}, {upper}]"
+
+
+def show_sensitivity(network, reference, *, starting_scenario=None):
+    rules = reference.get("flow_rule_sensitivity", [])
+    if not rules:
+        return
+    scope = "scenario" if starting_scenario else "baseline"
+    reference_name = starting_scenario["name"] if starting_scenario else "Original baseline"
+    key = f"flow-sensitivity-{scope}-{reference['solver']}"
+    with st.expander("Sensitivity analysis" if starting_scenario else "Baseline sensitivity analysis"):
+        st.caption(f"Reference plan — {reference_name}. Shadow prices show the cost change per unit "
+                   "of one flow rule's limit. The valid range applies to that change alone.")
+        ranked = sorted(rules, key=lambda rule: (not rule["binding"], -abs(rule["shadow_price"] or 0)))
+        binding = [rule for rule in ranked if rule["binding"] and abs(rule["shadow_price"] or 0) > 1e-9]
+        show_all = st.checkbox("Show all flow rules", key=f"{key}-all")
+        displayed = ranked if show_all or not binding else binding[:5]
+        sense = {">=": "Minimum", "<=": "Maximum", "=": "Exact"}
+        st.dataframe([{
+            "Rule": rule["rule"], "Route": f"{rule['origin']} → {rule['destination']}",
+            "Product": rule["product"], "Mode": "All" if rule["mode"] == "(ALL)" else rule["mode"],
+            "Type": sense[rule["sense"]], "Current limit": rule["rhs"], "Actual flow": rule["actual_flow"],
+            "Slack": rule["slack"], "Shadow price": rule["shadow_price"],
+            "Valid RHS range": format_rhs_range(rule["rhs_range"]),
+        } for rule in displayed], hide_index=True, width="stretch",
+            column_config={"Shadow price": st.column_config.NumberColumn(format="%.6f")})
+        if reference["solver"] == "highs":
+            st.caption("This HiGHS adapter reports shadow prices. Select Gurobi to view sensitivity ranges "
+                       "when an optimal basis is available.")
+        rule_by_name = {rule["rule"]: rule for rule in ranked}
+        selected = st.selectbox("Flow rule to test", list(rule_by_name), key=f"{key}-rule")
+        rule = rule_by_name[selected]
+        rhs = st.number_input("New flow-rule limit (units)", min_value=0.0, value=rule["rhs"],
+                              step=1000.0, key=f"{key}-{selected}-{rule['rhs']}")
+        estimate = estimate_flow_rule_delta(rule, rhs)
+        if rhs == rule["rhs"]:
+            st.caption("Enter a different limit to test the rule.")
+        elif estimate is None:
+            st.info("The valid range does not cover this change or is unavailable. Run the what-if to get the cost.")
+        else:
+            st.caption(f"Estimated cost change within the valid range — {estimate:+,.2f} cost units.")
+        result_key = (network, reference, starting_scenario, selected, rhs)
+        if st.button("Run what-if", disabled=rhs == rule["rhs"], key=f"{key}-run"):
+            st.session_state.pop(f"{key}-result", None)
+            try:
+                with st.spinner("Re-optimizing with the new rule limit…"):
+                    report = run_flow_rule_test(network, reference, selected, rhs,
+                                                starting_scenario=starting_scenario)
+                    st.session_state[f"{key}-result"] = (result_key, report)
+            except (ValueError, RuntimeError, KeyError) as exc:
+                st.error(english_error("The what-if could not be solved.", exc))
+        stored = st.session_state.get(f"{key}-result")
+        if not stored or stored[0] != result_key:
+            return
+        report = stored[1]
+        result = report["flow_rule_test"]
+        if result["actual_cost_delta"] is None:
+            st.warning(f"What-if solver status — {report['scenario_result']['status']}.")
+            if "infeasibility" in report:
+                show_diagnostics(report["infeasibility"])
+        else:
+            st.metric("Re-optimized cost change", f"{result['actual_cost_delta']:+,.2f}")
+            st.caption("Change is measured against the selected reference plan.")
+            show_flow_changes(result_facts(report, max_changes=None), plans=("Reference plan", "What-if"))
+        show_ai_explanation(report, "Explain the what-if in English", key=f"{key}-explanation")
+        st.download_button("Download what-if report", json.dumps(report, indent=2, allow_nan=False),
+                           file_name="flow-rule-what-if.json", mime="application/json", key=f"{key}-download")
+
+
 def show_result(network, layout, report):
     st.subheader("Can demand be met?")
     status = report["scenario_result"]["status"]
@@ -287,19 +378,8 @@ def show_result(network, layout, report):
     else:
         st.caption("A cost and shipment comparison requires an optimal plan for both runs.")
 
-    if st.button("Explain results in English"):
-        with st.spinner("Asking DeepSeek to summarize the solver results…"):
-            try:
-                client = DeepSeekClient.from_settings(ROOT / ".env")
-                report["explanation"] = explain_operations(client, report)
-                report.pop("explanation_error", None)
-            except (ValueError, RuntimeError, OSError) as exc:
-                report["explanation_error"] = str(exc)
-    if "explanation_error" in report:
-        st.warning(english_error("Explanation unavailable.", report["explanation_error"]))
-    if "explanation" in report and uses_latin_script(report["explanation"]):
-        with st.expander("DeepSeek explanation", expanded=True):
-            st.text(report["explanation"])
+    show_sensitivity(network, report["scenario_result"], starting_scenario=report["scenario"])
+    show_ai_explanation(report, "Explain results in English", key="scenario-explanation")
     with st.expander("Solver details"):
         baseline = report["baseline"]
         scenario = report["scenario_result"]
@@ -322,8 +402,8 @@ def main():
             source_path = path
             break
     if source_path is None:
-        st.error("Original network data is missing. Place the supplied input folder in "
-                 "data/private/anonymous.")
+        st.error("Original network data is missing. Put the input files in "
+                 "data/original_supply_chain_data/input or data/private/anonymous/input.")
         return
     try:
         network = load_network(source_path)
@@ -347,6 +427,7 @@ def main():
     baseline = cached[1]
     show_baseline(network, layout, baseline)
     show_network_data(network, layout, baseline)
+    show_sensitivity(network, baseline)
     st.header("Try a scenario")
     st.caption("Preview changes checks how DeepSeek understood your request. "
                "Review the interpretation before running the scenario.")
