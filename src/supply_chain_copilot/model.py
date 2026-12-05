@@ -126,7 +126,8 @@ def _gurobi(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray
         raise RuntimeError(f"Gurobi error: {exc}") from exc
 
 
-def solve(model: LinearModel, solver: str = "highs", time_limit: float = 60.0) -> dict:
+def solve(model: LinearModel, solver: str = "highs", time_limit: float = 60.0, *,
+          include_quantities: bool = False) -> dict:
     if not math.isfinite(time_limit) or time_limit <= 0:
         raise ValueError("Time limit must be finite and positive")
     backends = {"highs": _highs, "gurobi": _gurobi}
@@ -152,6 +153,8 @@ def solve(model: LinearModel, solver: str = "highs", time_limit: float = 60.0) -
     report["max_constraint_violation"] = violation
     if violation > 1e-4:
         raise RuntimeError(f"Solution failed independent feasibility check: {violation}")
+    if include_quantities:
+        report["variable_quantities"] = solution.tolist()
     network = model.network
     arc_count = len(network.arcs)
     transport = sum(float(solution[j]) * a.transport_cost for j, a in enumerate(network.arcs))

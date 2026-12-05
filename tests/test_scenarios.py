@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -71,6 +72,25 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(result["status"], "infeasible")
         details = diagnose_infeasibility(network, closed, "highs", 10)
         self.assertIn({"customer": "C1", "product": "P1", "demand": 100}, details["unreachable_demand"])
+
+    def test_outage_screen_reuses_exact_zero_but_reoptimizes_small_positive_quantity(self):
+        from supply_chain_copilot import feasibility
+
+        real_solve = feasibility.solve
+
+        def solve_with_small_quantity(*args, **kwargs):
+            result = real_solve(*args, **kwargs)
+            if kwargs.get("include_quantities"):
+                quantities = result["variable_quantities"]
+                quantities[quantities.index(0.0)] = 1e-8
+            return result
+
+        with patch.object(feasibility, "solve", side_effect=solve_with_small_quantity):
+            catalog = screen_outages(self.network, "highs", 10)
+        records = catalog["outages"]
+        self.assertTrue(any(row["evaluation"] == "baseline_solution" for row in records))
+        small = next(row for row in records if row["baseline_units"] == 1e-8)
+        self.assertEqual(small["evaluation"], "reoptimized")
 
     def test_reject_invalid_new_edits(self):
         demand = {"type": "adjust_demand", "customer": "C1", "product": "P1"}

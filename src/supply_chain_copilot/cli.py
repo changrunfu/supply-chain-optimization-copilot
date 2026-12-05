@@ -79,7 +79,8 @@ def main() -> None:
         if args.command == "screen-outages":
             catalog = screen_outages(network, args.solver, args.time_limit)
             write_json(args.output, catalog)
-            print(json.dumps(catalog["counts"], indent=2))
+            print(json.dumps({"counts": catalog["counts"], "evaluation_counts": catalog["evaluation_counts"]},
+                             indent=2))
             print(f"Full report: {args.output}")
             return
         client = None

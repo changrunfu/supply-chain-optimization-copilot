@@ -50,20 +50,22 @@ def diagnose_infeasibility(network: Network, closed: frozenset, solver: str, tim
 def screen_outages(network: Network, solver: str, time_limit: float) -> dict:
     """Close exactly one transport option or production option per independent LP."""
     model = build_model(network)
-    baseline = solve(model, solver, time_limit)
+    baseline = solve(model, solver, time_limit, include_quantities=True)
     if baseline["status"] != "optimal":
         raise ValueError(f"Outage screening requires an optimal baseline, got {baseline['status']}")
     options = [{"type": "close_lane", "origin": a.origin, "destination": a.destination,
                 "product": a.product, "mode": a.mode} for a in network.arcs]
     options.extend({"type": "set_production_limit", "site": p.site, "product": p.product, "limit": 0}
                    for p in network.production)
-    flow_units = {(f["origin"], f["destination"], f["product"], f["mode"]): f["units"]
-                  for f in baseline["flows"]}
-    production_units = {(p["site"], p["product"]): p["units"] for p in baseline["production"]}
-    units = [flow_units.get(a.key, 0.0) for a in network.arcs]
-    units.extend(production_units.get((p.site, p.product), 0.0) for p in network.production)
     records = []
-    for column, change in enumerate(options):
+    for column, (change, baseline_units) in enumerate(zip(options, baseline["variable_quantities"], strict=True)):
+        record = {"change": change, "baseline_units": baseline_units}
+        if baseline_units == 0.0:
+            # The old optimum satisfies the new zero bound. Tightening the feasible
+            # set cannot improve a minimization objective with unchanged costs.
+            record.update(status="optimal", total_cost_delta=0.0, evaluation="baseline_solution")
+            records.append(record)
+            continue
         bounds = model.variable_upper.copy()
         bounds[column] = 0.0
         outcome = solve(replace(model, variable_upper=bounds), solver, time_limit)
@@ -71,13 +73,14 @@ def screen_outages(network: Network, solver: str, time_limit: float) -> dict:
         delta = None
         if status == "optimal":
             delta = outcome["costs"]["total"] - baseline["costs"]["total"]
-        record = {"change": change, "baseline_units": units[column], "status": status,
-                  "total_cost_delta": delta}
+        record.update(status=status, total_cost_delta=delta, evaluation="reoptimized")
         if status == "infeasible":
             modified, closed = apply_scenario(network, {"name": "outage", "changes": [change]})
             record["infeasibility"] = diagnose_infeasibility(modified, closed, solver, time_limit)
         records.append(record)
+    reused = sum(record["evaluation"] == "baseline_solution" for record in records)
     return {"scope": "Each outage is tested alone against the same baseline.",
+            "evaluation_counts": {"baseline_solution": reused, "reoptimized": len(records) - reused},
             "solver": solver, "baseline_cost": baseline["costs"]["total"],
             "counts": {operation: dict(Counter(r["status"] for r in records if r["change"]["type"] == operation))
                        for operation in ("close_lane", "set_production_limit")},
