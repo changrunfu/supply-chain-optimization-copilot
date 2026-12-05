@@ -28,7 +28,7 @@ def build_model(network: Network, closed: frozenset[tuple] = frozenset()) -> Lin
     costs = np.array([a.transport_cost + a.handling_cost for a in network.arcs]
                      + [p.cost for p in network.production], dtype=float)
     variable_upper = np.array([0.0 if a.key in closed else np.inf for a in network.arcs]
-                              + [np.inf] * len(network.production))
+                              + [p.limit for p in network.production])
     keys = set(network.demand)
     for a in network.arcs:
         keys.update(((a.origin, a.product), (a.destination, a.product)))
@@ -95,31 +95,35 @@ def _gurobi(model: LinearModel, time_limit: float) -> tuple[str, str, np.ndarray
         import gurobipy as gp
     except ImportError as exc:
         raise RuntimeError("Gurobi is not installed. Install the optional [gurobi] dependency.") from exc
-    with gp.Env(empty=True) as env:
-        env.setParam("OutputFlag", 0)
-        env.start()
-        with gp.Model("supply_chain_baseline", env=env) as problem:
-            problem.Params.TimeLimit = time_limit
-            x = problem.addMVar(len(model.costs), lb=0, ub=model.variable_upper,
-                               obj=model.costs, name="decision")
-            constraints = []
-            for i, label in enumerate(model.labels):
-                coefficients = model.matrix.getrow(i)
-                expression = gp.quicksum(float(v) * x[int(j)].item()
-                                         for j, v in zip(coefficients.indices, coefficients.data))
-                if model.lower[i] == model.upper[i]:
-                    constraint = problem.addConstr(expression == float(model.lower[i]), name=label)
-                elif math.isfinite(model.upper[i]):
-                    constraint = problem.addConstr(expression <= float(model.upper[i]), name=label)
-                else:
-                    constraint = problem.addConstr(expression >= float(model.lower[i]), name=label)
-                constraints.append(constraint)
-            problem.optimize()
-            status = {gp.GRB.OPTIMAL: "optimal", gp.GRB.INFEASIBLE: "infeasible",
-                      gp.GRB.UNBOUNDED: "unbounded", gp.GRB.TIME_LIMIT: "limit"}.get(problem.Status, "error")
-            solution = np.array(x.X) if problem.SolCount else None
-            duals = {label: float(c.Pi) for label, c in zip(model.labels, constraints)} if status == "optimal" else {}
-            return status, f"Gurobi status {problem.Status}", solution, duals
+    try:
+        with gp.Env(empty=True) as env:
+            env.setParam("OutputFlag", 0)
+            env.start()
+            with gp.Model("supply_chain_baseline", env=env) as problem:
+                problem.Params.TimeLimit = time_limit
+                problem.Params.DualReductions = 0  # Distinguish infeasible from unbounded.
+                x = problem.addMVar(len(model.costs), lb=0, ub=model.variable_upper,
+                                   obj=model.costs, name="decision")
+                constraints = []
+                for i, label in enumerate(model.labels):
+                    coefficients = model.matrix.getrow(i)
+                    expression = gp.quicksum(float(v) * x[int(j)].item()
+                                             for j, v in zip(coefficients.indices, coefficients.data))
+                    if model.lower[i] == model.upper[i]:
+                        constraint = problem.addConstr(expression == float(model.lower[i]), name=label)
+                    elif math.isfinite(model.upper[i]):
+                        constraint = problem.addConstr(expression <= float(model.upper[i]), name=label)
+                    else:
+                        constraint = problem.addConstr(expression >= float(model.lower[i]), name=label)
+                    constraints.append(constraint)
+                problem.optimize()
+                status = {gp.GRB.OPTIMAL: "optimal", gp.GRB.INFEASIBLE: "infeasible",
+                          gp.GRB.UNBOUNDED: "unbounded", gp.GRB.TIME_LIMIT: "limit"}.get(problem.Status, "error")
+                solution = np.array(x.X) if problem.SolCount else None
+                duals = {label: float(c.Pi) for label, c in zip(model.labels, constraints)} if status == "optimal" else {}
+                return status, f"Gurobi status {problem.Status}", solution, duals
+    except gp.GurobiError as exc:
+        raise RuntimeError(f"Gurobi error: {exc}") from exc
 
 
 def solve(model: LinearModel, solver: str = "highs", time_limit: float = 60.0) -> dict:

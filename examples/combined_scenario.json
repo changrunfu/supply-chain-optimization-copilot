@@ -1,0 +1,11 @@
+{
+  "name": "Demand increase with a lane closure and limited production",
+  "changes": [
+    {"type": "adjust_demand", "customer": "C1", "product": "P1", "delta": 5},
+    {"type": "freight_multiplier", "origin": "W", "destination": "C1", "product": "P2", "multiplier": 1.1},
+    {"type": "close_lane", "origin": "W", "destination": "C2", "product": "P2"},
+    {"type": "set_rule_rhs", "rule": "minimum_F1_W", "rhs": 30},
+    {"type": "production_cost_multiplier", "site": "F1", "product": "P1", "multiplier": 1.15},
+    {"type": "set_production_limit", "site": "F1", "product": "P1", "limit": 185}
+  ]
+}

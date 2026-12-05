@@ -8,8 +8,10 @@ from pathlib import Path
 import sys
 
 from .data import import_archive, load_network, read_table
+from .feasibility import screen_outages
+from .llm import DeepSeekClient, cost_summary, explain_result, parse_request
 from .model import build_model, solve
-from .scenarios import apply_scenario, compare
+from .scenario_run import solve_scenario
 
 
 def compare_reference(root: Path, report: dict) -> dict:
@@ -47,7 +49,9 @@ def main() -> None:
     importer = commands.add_parser("import-zip", help="Import only known input/reference data files")
     importer.add_argument("archive", type=Path)
     importer.add_argument("--destination", type=Path, default=Path("data/private/anonymous"))
-    for command in ("inspect", "solve", "scenario"):
+    api_check = commands.add_parser("api-check", help="Make one small DeepSeek connectivity request")
+    api_check.add_argument("--env-file", type=Path, default=Path(".env"))
+    for command in ("inspect", "solve", "scenario", "screen-outages", "ask"):
         command_parser = commands.add_parser(command)
         command_parser.add_argument("--data", type=Path, default=Path("data/demo"))
         if command != "inspect":
@@ -56,8 +60,20 @@ def main() -> None:
             command_parser.add_argument("--output", type=Path, default=Path(f"reports/{command}.json"))
         if command == "scenario":
             command_parser.add_argument("scenario_file", type=Path)
+        if command == "ask":
+            command_parser.add_argument("request", help="A natural-language what-if question")
+            command_parser.add_argument("--env-file", type=Path, default=Path(".env"))
+            command_parser.add_argument("--parse-only", action="store_true",
+                                        help="Call the LLM and save a validated plan without solving")
+            command_parser.add_argument("--no-explanation", action="store_true",
+                                        help="Return solver numbers after the parsing call")
     args = parser.parse_args()
     try:
+        if args.command == "api-check":
+            client = DeepSeekClient.from_settings(args.env_file)
+            client.chat("Reply with OK.", "Connection check.")
+            print(json.dumps({"connected": True, "model": client.model, "usage": client.usage}, indent=2))
+            return
         if args.command == "import-zip":
             destination = import_archive(args.archive, args.destination)
             print(json.dumps(load_network(destination).summary(), indent=2))
@@ -66,22 +82,55 @@ def main() -> None:
         if args.command == "inspect":
             print(json.dumps(network.summary(), indent=2))
             return
-        baseline = solve(build_model(network), args.solver, args.time_limit)
+        if args.command == "screen-outages":
+            catalog = screen_outages(network, args.solver, args.time_limit)
+            write_json(args.output, catalog)
+            print(json.dumps(catalog["counts"], indent=2))
+            print(f"Full report: {args.output}")
+            return
+        client = None
+        if args.command == "ask":
+            client = DeepSeekClient.from_settings(args.env_file)
+            plan = parse_request(client, network, args.request)
+            if plan["status"] == "clarification" or args.parse_only:
+                payload = {"request": args.request, "model": client.model, "plan": plan, "usage": client.usage}
+                write_json(args.output, payload)
+                print(json.dumps(plan, indent=2, ensure_ascii=False))
+                print(f"Full report: {args.output}")
+                return
+            scenario = plan["scenario"]
         if args.command == "solve":
+            baseline = solve(build_model(network), args.solver, args.time_limit)
             payload = {"network": network.summary(), "baseline": baseline,
                        "reference_comparison": compare_reference(args.data, baseline)}
             console = {"status": baseline["status"], "costs": baseline["costs"],
                        "reference_comparison": payload["reference_comparison"]}
         else:
-            scenario = json.loads(args.scenario_file.read_text(encoding="utf-8"))
-            modified, closed = apply_scenario(network, scenario)
-            changed = solve(build_model(modified, closed), args.solver, args.time_limit)
-            payload = {"scenario": scenario, "baseline": baseline, "scenario_result": changed,
-                       "comparison": compare(baseline, changed)}
+            if args.command == "scenario":
+                scenario = json.loads(args.scenario_file.read_text(encoding="utf-8"))
+            payload = solve_scenario(network, scenario, args.solver, args.time_limit)
+            changed = payload["scenario_result"]
             console = {"scenario": scenario["name"], "status": changed["status"],
                        "comparison": payload["comparison"]}
+            if "infeasibility" in payload:
+                console["infeasibility"] = payload["infeasibility"]
         write_json(args.output, payload)
+        if client is not None:
+            payload["llm"] = {"request": args.request, "model": client.model, "usage": client.usage,
+                              "computed_cost_summary": cost_summary(payload)}
+            if not args.no_explanation:
+                try:
+                    payload["llm"]["explanation"] = explain_result(client, payload)
+                except (RuntimeError, ValueError) as exc:
+                    payload["llm"]["explanation_error"] = str(exc)
+            write_json(args.output, payload)
         print(json.dumps(console, indent=2, allow_nan=False))
+        if client is not None:
+            print(payload["llm"]["computed_cost_summary"])
+        if client is not None and "explanation" in payload["llm"]:
+            print(payload["llm"]["explanation"])
+        if client is not None and "explanation_error" in payload["llm"]:
+            print(f"Explanation unavailable: {payload['llm']['explanation_error']}")
         print(f"Full report: {args.output}")
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         parser.exit(2, f"Error: {exc}\n")

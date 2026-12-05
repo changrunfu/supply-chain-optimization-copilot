@@ -1,0 +1,12 @@
+{
+  "name": "Close the M2 option for P7 from F61 to CZ3",
+  "changes": [
+    {
+      "type": "close_lane",
+      "origin": "F61",
+      "destination": "CZ3",
+      "product": "P7",
+      "mode": "M2"
+    }
+  ]
+}

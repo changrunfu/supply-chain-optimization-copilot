@@ -14,3 +14,4 @@ gurobi.lic
 *.sol
 data/private/
 reports/
+/demo/

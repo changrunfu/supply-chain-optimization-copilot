@@ -4,7 +4,7 @@
 
 The imported tables describe a static multi-product network with existing facilities, eligible production, directed transportation options, customer demand, per-unit costs, fixed operating costs, and aggregate flow rules.
 
-The first reconstruction is a **continuous LP**. No binary opening decisions, production capacities, or time-indexed inventories are invented. MILP network-design decisions and capacity shocks belong to a separately documented extension with explicit additional inputs.
+The first reconstruction is a **continuous LP**. The baseline has unlimited production at eligible site-product pairs. Scenarios can supply an explicit per-product production cap in units. Facility opening decisions and time-indexed inventories would require additional inputs.
 
 ## Decisions
 
@@ -32,7 +32,7 @@ For each modeled site-product pair:
 production + incoming shipments - outgoing shipments = customer demand
 ```
 
-Demand is zero at facilities and at customer-product pairs without a demand record. Production variables exist only for eligible site-product pairs. Customer demand must be fully served. Split deliveries and transshipment are allowed.
+Demand is zero at facilities and at customer-product pairs without a demand record. Production variables exist only for eligible site-product pairs. A scenario cap adds q[s,p] <= limit at the selected source. Customer demand must be fully served. Split deliveries and transshipment are allowed.
 
 For each `FLOW_CONSTRAINTS` row, sum matching shipments over the specified mode or all modes and enforce the supplied minimum, maximum, or equality. A lane closure fixes its transport variables to zero; it does not delete a minimum-flow business rule. Therefore a disruption may correctly make a scenario infeasible.
 

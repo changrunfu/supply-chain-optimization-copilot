@@ -38,6 +38,7 @@ class Production:
     site: str
     product: str
     cost: float
+    limit: float = math.inf
 
 
 @dataclass(frozen=True)
