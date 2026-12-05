@@ -1,159 +1,76 @@
 # Supply Chain Optimization Copilot
 
-**Supply Chain Scenario Simulator** optimizes production and shipment plans for the bundled Original Network and compares what-if changes. The project provides a Streamlit workspace, a Python CLI, and one continuous linear program for both HiGHS and Gurobi. DeepSeek interprets natural-language requests, while the solver computes feasibility, costs, and flows.
+**Supply Chain Scenario Simulator** finds the lowest-cost production and shipment plan for a supply chain and shows what changes after a disruption. The included **Original Network** spans **92 sites and 11 products**. Use the Streamlit workspace to review changes and compare plans, or reproduce the same results from the command line.
 
-## Run the Streamlit workspace
+![Streamlit comparison of the Original Network baseline and scenario. The F61 to CZ3 route is highlighted in both maps. The selected route shows P7 on M2 in the baseline and on M1 in the scenario.](assets/screenshots/original-network-comparison.jpg)
+
+*Baseline on the left, scenario on the right. Amber marks the route whose shipping mode changed, and the red × marks the closed option.*
+
+## What happens when a shipping option closes?
+
+Close the **M2** shipping option for product **P7** from **F61** to **CZ3**. The reoptimized network still meets all customer demand. The same **377,842 units** of P7 move from M2 to M1 on that route.
+
+| Metric | Baseline | Scenario |
+| --- | ---: | ---: |
+| Total cost | 54,922,796.89 | 54,929,401.32 |
+| F61 → CZ3 · P7 shipped on M2 | 377,842 units | 0 units |
+| F61 → CZ3 · P7 shipped on M1 | 0 units | 377,842 units |
+
+Transportation accounts for the full increase of **6,604.43** in the dataset’s cost units, about **0.0120%** of the baseline total.
+
+![Streamlit cost comparison for the lane closure. Total cost rises by 6,604.43, entirely from transportation. Production, warehouse handling, and fixed operations costs stay flat.](assets/screenshots/original-network-cost-impact.jpg)
+
+## Quick start
+
+Requires Python 3.11 or later. The Original Network and its reference outputs are included in the repository.
 
 ```bash
+git clone https://github.com/changrunfu/supply-chain-optimization-copilot.git
+cd supply-chain-optimization-copilot
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[ui]'
 python -m streamlit run streamlit_app.py --server.address 127.0.0.1
 ```
 
-The workspace uses the bundled Original Network in `data/原始提供的数据`. The dataset has 92 sites and 11 products, with 11 input CSVs, a reference map, and reference solver outputs. It solves the baseline on entry with the selected solver. HiGHS is the default. Gurobi requires the optional `gurobi` dependency and an active license. The map shows every site and positive shipment route. The Network Data tabs list baseline shipments, sites, demand, eligible production and editable scenario targets. Product and shipping mode filters apply to the shipment table. The basemap uses source coordinates and [Natural Earth public-domain outlines](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/) stored locally.
+The app solves the baseline on startup. Select a site or shipment line to see its quantities, or open **Network data** to look up IDs and browse shipments, demand, and production.
 
-**Preview changes** sends the request to DeepSeek and validates the returned edits. The Streamlit interface presents the interpretation, clarification questions, and explanations in English. Review the restatement and exact edits, or answer the clarification question if a required detail is missing. **Run scenario** solves locally. The optional English explanation is a separate API call.
-
-Results show whether demand can be met, then compare Baseline and Scenario maps at the same 16:9 aspect ratio, map extent and line-width scale. Wide screens show the maps side by side and narrow screens stack them. Amber marks changed shipment quantities and a red × marks a closure. Select a site or shipment line to see its details. Each map has a PNG download. Tables align changes by route, product and mode or by production facility and product. The JSON report includes the full baseline and scenario. Infeasible cases also display diagnostics.
-
-## Reproduce an Original Network scenario
-
-With the virtual environment activated, run these from the repository root:
+Run the same closure with HiGHS from the repository root. This command requires no API key and writes the full comparison to `reports/scenario.json`.
 
 ```bash
-python run.py inspect --data "data/原始提供的数据"
-python run.py solve --data "data/原始提供的数据"
 python run.py scenario examples/original_lane_closure.json --data "data/原始提供的数据"
 ```
 
-The baseline minimum cost is **54,922,796.89**. Closing the M2 option for P7 from F61 to CZ3 preserves full service. The **377,842 units** move to mode M1 and total cost increases by **6,604.43** in the source cost units. This JSON scenario runs without an API key.
+### Optional setup
 
-## Ask DeepSeek in natural language
+- **Natural-language scenarios.** Copy `.env.example` to `.env` and set `DEEPSEEK_API_KEY`. Enter a request in Streamlit, select **Preview changes**, review the English interpretation and structured edits, then select **Run scenario**. The optional English explanation uses a separate API call.
+- **Gurobi.** Install with `python -m pip install -e '.[ui,gurobi]'`, configure a license that supports the full model, then select Gurobi in the app. HiGHS is the default.
 
-Copy `.env.example` to `.env` in the repository root and set `DEEPSEEK_API_KEY`.
-The key name shown in the DeepSeek console is a label for your credential.
-`DEEPSEEK_MODEL` is a separate model ID; the default is `deepseek-flash`.
-Existing environment variables take precedence over this file.
-The client uses Python's standard library and the official HTTPS endpoint.
-
-```bash
-.venv/bin/python run.py api-check
-.venv/bin/python run.py ask "把 F61 到 CZ3 运 P7 的 M2 关闭，看看能否继续供货" --data "data/原始提供的数据"
-```
-
-`api-check` makes one small API request. `ask` usually makes two calls:
-one to translate the request to a validated scenario and one to explain computed
-results. Clarification responses return a question before solving. Each request
-starts from the CSV baseline. Include all combined edits in the same request.
-Use `--parse-only` to inspect the validated scenario before solving, or
-`--no-explanation` to get local solver results after only the parsing call.
-The parsed plan's `scenario` object can also be saved separately and passed to
-the existing `scenario` command.
-
-Parsing sends your question, demand records, transport identifiers, production
-eligibility and flow rules to DeepSeek. Explanation sends the requested changes,
-computed costs, diagnostics and up to 30 changed flow/production records per group.
-Reports are saved under `reports/`, including model ID and token usage.
-An explanation error preserves the numerical report. The command prints an
-English cost summary directly from solver results. Numeric percentages in the
-generated explanation are checked against the total cost change at their stated
-precision; a mismatch suppresses the generated explanation and records an error.
-Other claims in generated explanations should be checked against the saved solver figures.
-
-The `.env` file and reports are excluded from Git. API calls use your DeepSeek
-account balance. Model IDs and JSON output follow the
-[official quickstart](https://api-docs.deepseek.com/) and
-[JSON output guide](https://api-docs.deepseek.com/guides/json_mode).
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    A[CSV inputs] --> B[Validate and normalize]
-    B --> C[Solver-independent model]
-    C --> D[HiGHS or Gurobi]
-    D --> E[Feasibility check and cost breakdown]
-    F[Validated JSON scenario] --> G[Apply parameter edits to a copy]
-    B --> G
-    G --> C
-    E --> H[Baseline and scenario comparison]
+    A["Original Network CSVs"] --> B["Validated network"]
+    B --> F["HiGHS or Gurobi"]
+    C["Natural-language request"] --> D["DeepSeek parses intent"]
+    D --> E["Validate and preview edits"]
+    E -->|User confirms| I["Apply validated edits"]
+    J["Scenario JSON"] --> I
+    B --> I
+    I --> F
+    F --> G["Feasibility, costs, and flows"]
+    G --> H["Baseline and scenario comparison"]
 ```
 
-- `data.py`: reads the eleven input tables, checks relationships, and imports known ZIP members.
-- `model.py`: constructs the mathematical model and separates solver-specific code from business rules.
-- `scenarios.py`: validates allowed parameter edits and preserves the baseline data.
-- `cli.py`: runs data inspection, baseline/reference comparison, and scenario comparison.
-- `tests/`: independently calculated economic outcomes, invalid requests, and infeasible cases.
-
-See [the model specification](docs/model.md) for equations, accounting assumptions, and current limits. See [the development roadmap](docs/roadmap.md) for the remaining portfolio milestones.
-
-## Supported scenario contract
-
-```json
-{
-  "name": "Increase CZ3 demand for P7 by 10 percent",
-  "changes": [
-    {
-      "type": "adjust_demand",
-      "customer": "CZ3",
-      "product": "P7",
-      "multiplier": 1.1
-    }
-  ]
-}
-```
-
-Each scenario has a name and an ordered list of changes. Exactly one numeric field is required when alternatives are shown.
-
-| Decision | Operation | Required fields | Meaning |
-| --- | --- | --- | --- |
-| Demand | `adjust_demand` | `customer`, `product`, one of `value`, `delta`, `multiplier` | Set units, add signed units, or scale demand for an existing record. |
-| Freight rate | `freight_multiplier` | `origin`, `destination`, `multiplier` | Scale unit transportation cost. Optional `product` and `mode` narrow the selection. |
-| Lane availability | `close_lane` | `origin`, `destination` | Close all matching transport options. Optional `product` and `mode` narrow the selection. |
-| Flow rule | `set_rule_rhs` | `rule`, `rhs` | Set the quantity for a named rule, preserving its direction, selection and Min/Max/Equal sense. |
-| Production cost | `production_cost_multiplier` | `site`, `product`, `multiplier` | Scale unit production cost at an eligible source. |
-| Production limit | `set_production_limit` | `site`, `product`, `limit` | Set an absolute unit cap. Zero suspends this site-product for the modeled period. |
-
-Existing `demand_multiplier` requests keep their original multiplier semantics. Setting a minimum flow to zero removes the minimum obligation. Use `close_lane` to prohibit shipments. Each change is applied to the scenario copy in list order. Targets must exist, quantities must remain nonnegative, and numeric inputs must be finite.
-
-### Checking outages and alternatives
-
-```bash
-python run.py screen-outages --data "data/原始提供的数据" --output reports/original-outages.json
-```
-
-The outage screen solves the full model for each individual arc closure and each eligible site-product suspension, with all customer demands and flow rules enforced. Each record includes the exact change to replay, baseline units, solver status and optimal cost change when available. Baseline units follow the flow report's reporting threshold of 1e-7 units. Candidates marked optimal can be disabled **individually**. Pass multiple changes in a single scenario to verify a joint outage.
-
-An infeasible scenario or screen entry includes unreachable customer-product demands, provable aggregate production shortfalls, and positive flow rules with all matching lanes closed. The diagnostic also checks the edited network with the flow rules removed and a zero objective. An optimal `demand_only_status` means all demand can still be served under the edited transport and production limits, but the full set of business rules prevents a solution. Infeasible means the physical network or production bounds already preclude full service. Other solver statuses are inconclusive. The listed obstructions can be partial. Cost comparisons require two optimal solutions.
-
-## Gurobi
-
-HiGHS, through SciPy, is the default and can run the Original Network without a commercial solver license. Gurobi is an explicit alternative:
-
-```bash
-python -m pip install -e '.[gurobi]'
-python run.py solve --data "data/原始提供的数据" --solver gurobi
-```
-
-The full imported network has 2,394 variables and exceeds the 2,000-variable limit of the bundled restricted Gurobi license. It requires an appropriate license when using Gurobi. The program does not silently change solvers when a Gurobi run fails. Licensing details: [Gurobi documentation](https://support.gurobi.com/hc/en-us/articles/360051597492-How-do-I-resolve-a-Model-too-large-for-size-limited-Gurobi-license-error).
-
-## Local source-data workflow
-
-```bash
-python run.py import-zip /absolute/path/to/AnonymousModel.zip
-python run.py inspect --data data/private/anonymous
-python run.py solve --data data/private/anonymous --output reports/anonymous-baseline.json
-```
-
-`data/private/` and `reports/` are excluded from Git. The repository already includes the Original Network datasets used in the walkthrough. ZIP import copies a fixed list of data filenames, without extracting arbitrary archive entries.
-
-Reference comparison checks total, production, transportation, warehouse handling, and fixed operating costs separately. The reconstructed baseline is **2,474.11** below the reference total of **54,925,271.00**. The reported difference comes from transportation costs. The reference check records `matches: false`.
+The model is a static, multi-product linear program. It chooses production quantities and shipment volumes while enforcing customer demand, flow conservation, and business flow rules. Scenario edits cover customer demand, freight rates, lane closures, flow-rule bounds, production costs, and production limits. The solver computes feasibility and quantities. DeepSeek translates requests into parameters and can summarize the computed results. See the [model specification](docs/model.md) for equations and assumptions.
 
 ## Validation
 
+The original reference total is **54,925,271.00**. The reconstructed baseline is **2,474.11 lower** because of a transportation-cost difference. The CLI reports this difference explicitly when running the baseline reference comparison.
+
 ```bash
+python run.py solve --data "data/原始提供的数据"
 python -m unittest discover -s tests -v
 ```
 
-Tests cover hand-calculated costs, the marginal cost of demand, rerouting, signed cost coefficients, preservation of minimum-flow rules during disruption, infeasible demand, duplicate/missing data, and rejection of unsupported edits. The optional Gurobi test runs when its dependency is installed. Synthetic fixtures in `data/demo/` support hand-calculated unit tests. GitHub Actions also runs the Original Network baseline and documented lane-closure scenario with HiGHS.
+GitHub Actions runs the test suite, the Original Network baseline, and the lane-closure case. [View workflow runs](https://github.com/changrunfu/supply-chain-optimization-copilot/actions/workflows/ci.yml).
